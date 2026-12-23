@@ -1,351 +1,83 @@
 """
-=========================================================
- AI Fraud Detection System Using Random Forest
- Author : Naledi Kodisang
-=========================================================
-
-Description:
-This project detects fraudulent financial transactions
-using Machine Learning (Random Forest Classifier).
-
-Dataset:
-transactions.csv
-
-Features:
-- Amount
-- Location
-- Time
-
-Target:
-- Fraud
-    0 = Legitimate
-    1 = Fraudulent
-=========================================================
+AI Fraud Detection System using a Random Forest
+Author: Naledi Kodisang
+Data: data/creditcard.csv (Class: 0 = legitimate, 1 = fraud)
 """
-
-# =====================================================
-# Import Libraries
-# =====================================================
-
+# Tools: os for folders, pandas for data, matplotlib for charts, scikit-learn for ML
+import os
 import pandas as pd
 import matplotlib.pyplot as plt
-
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import (
-    accuracy_score,
-    classification_report,
-    confusion_matrix,
-    ConfusionMatrixDisplay,
-)
+from sklearn.metrics import (precision_score, recall_score, f1_score,
+                             ConfusionMatrixDisplay, PrecisionRecallDisplay)
 
-# =====================================================
-# Load Dataset
-# =====================================================
+# Make sure the folder for charts exists
+os.makedirs("images", exist_ok=True)
 
-def load_data():
+# Load the transactions
+data = pd.read_csv("data/creditcard.csv")
 
-    try:
+# Check data quality, then remove exact duplicate rows
+print("Rows loaded:", len(data))
+print("Missing values:", data.isnull().sum().sum())
+print("Duplicate rows:", data.duplicated().sum())
+data = data.drop_duplicates()
+print("Rows after cleaning:", len(data))
+print("Fraud cases:", data["Class"].sum())
 
-        data = pd.read_csv("data/transactions.csv")
+# Chart 1: how rare fraud is (log scale so the small bar is visible)
+data["Class"].value_counts().plot(kind="bar", logy=True)
+plt.title("Legitimate (0) vs Fraud (1)")
+plt.tight_layout()
+plt.savefig("images/fraud_distribution.png")
+plt.close()
 
-        print("=" * 60)
-        print("Dataset loaded successfully.")
-        print("=" * 60)
+# X = what the model looks at, y = the answer
+X = data.drop(columns="Class")
+y = data["Class"]
 
-        return data
+# Train on 80%, test on 20%; stratify keeps the same share of fraud in both
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, stratify=y, random_state=42)
 
-    except FileNotFoundError:
-
-        print("ERROR: Dataset not found.")
-        print("Place transactions.csv inside the data folder.")
-        exit()
-
-
-# =====================================================
-# Explore Dataset
-# =====================================================
-
-def explore_data(data):
-
-    print("\nFIRST 5 ROWS")
-    print("-" * 60)
-    print(data.head())
-
-    print("\nDATASET INFORMATION")
-    print("-" * 60)
-    data.info()
-
-    print("\nSTATISTICAL SUMMARY")
-    print("-" * 60)
-    print(data.describe())
-
-    print("\nMISSING VALUES")
-    print("-" * 60)
-    print(data.isnull().sum())
-
-    print("\nFRAUD DISTRIBUTION")
-    print("-" * 60)
-    print(data["Fraud"].value_counts())
-
-
-# =====================================================
-# Visualize Fraud Distribution
-# =====================================================
-
-def plot_fraud_distribution(data):
-
-    plt.figure(figsize=(6,4))
-
-    data["Fraud"].value_counts().plot(
-        kind="bar"
-    )
-
-    plt.title("Fraud Distribution")
-
-    plt.xlabel("Fraud")
-
-    plt.ylabel("Number of Transactions")
-
-    plt.xticks(
-        [0,1],
-        ["Legitimate","Fraud"]
-    )
-
-    plt.tight_layout()
-
-    plt.savefig("images/fraud_distribution.png")
-
-    plt.show()
-
-
-# =====================================================
-# Clean Dataset
-# =====================================================
-
-def clean_data(data):
-
-    data = data.drop_duplicates()
-
-    data = data.fillna(0)
-
-    return data
-
-
-# =====================================================
-# Prepare Features
-# =====================================================
-
-def prepare_data(data):
-
-    X = data[
-        [
-            "Amount",
-            "Location",
-            "Time"
-        ]
-    ]
-
-    y = data["Fraud"]
-
-    X_train, X_test, y_train, y_test = train_test_split(
-
-        X,
-
-        y,
-
-        test_size=0.20,
-
-        random_state=42,
-
-        stratify=y
-
-    )
-
-    return X_train, X_test, y_train, y_test
-
-# =====================================================
-# Train Random Forest Model
-# =====================================================
-
-def train_model(X_train, y_train):
-
-    print("\nTraining Random Forest Model...")
-
+# Compare a normal model with one that gives fraud extra weight
+for name, weight in [("Normal", None), ("Balanced", "balanced")]:
     model = RandomForestClassifier(
-        n_estimators=100,
-        random_state=42
-    )
+        n_estimators=50, class_weight=weight, random_state=42, n_jobs=-1)
+    model.fit(X_train, y_train)          # learn from the training data
+    predictions = model.predict(X_test)  # guess on unseen data
 
-    model.fit(X_train, y_train)
+    # Precision = flags that were right; recall = frauds that were caught
+    print(f"\n{name} model")
+    print(f"Precision: {precision_score(y_test, predictions):.1%}")
+    print(f"Recall:    {recall_score(y_test, predictions):.1%}")
+    print(f"F1-score:  {f1_score(y_test, predictions):.1%}")
+    caught = ((predictions == 1) & (y_test == 1)).sum()
+    false_alarms = ((predictions == 1) & (y_test == 0)).sum()
+    print(f"Caught {caught} of {y_test.sum()} frauds, {false_alarms} false alarms")
 
-    print("Model trained successfully!")
-
-    return model
-
-
-# =====================================================
-# Evaluate Model
-# =====================================================
-
-def evaluate_model(model, X_test, y_test, feature_names):
-
-    predictions = model.predict(X_test)
-
-    accuracy = accuracy_score(y_test, predictions)
-
-    print("\n" + "=" * 60)
-    print("MODEL PERFORMANCE")
-    print("=" * 60)
-
-    print(f"\nAccuracy: {accuracy:.2%}")
-
-    print("\nClassification Report")
-    print("-" * 60)
-
-    print(classification_report(y_test, predictions))
-
-    # ------------------------------------------
-    # Confusion Matrix
-    # ------------------------------------------
-
-    cm = confusion_matrix(y_test, predictions)
-
-    display = ConfusionMatrixDisplay(
-        confusion_matrix=cm,
-        display_labels=["Legitimate", "Fraud"]
-    )
-
-    display.plot(cmap="Blues")
-
-    plt.title("Confusion Matrix")
-
+    # Chart 2: confusion matrix (right and wrong guesses)
+    ConfusionMatrixDisplay.from_predictions(y_test, predictions, cmap="Blues")
+    plt.title(f"Confusion Matrix - {name}")
     plt.tight_layout()
+    plt.savefig(f"images/confusion_matrix_{name.lower()}.png")
+    plt.close()
 
-    plt.savefig("images/confusion_matrix.png")
-
-    plt.show()
-
-    # ------------------------------------------
-    # Feature Importance
-    # ------------------------------------------
-
-    importance = pd.DataFrame({
-
-        "Feature": feature_names,
-
-        "Importance": model.feature_importances_
-
-    })
-
-    importance = importance.sort_values(
-        by="Importance",
-        ascending=False
-    )
-
-    print("\nFeature Importance")
-    print("-" * 60)
-
-    print(importance)
-
-    plt.figure(figsize=(8,5))
-
-    plt.bar(
-        importance["Feature"],
-        importance["Importance"]
-    )
-
-    plt.title("Feature Importance")
-
-    plt.xlabel("Features")
-
-    plt.ylabel("Importance Score")
-
+    # Chart 3: precision vs recall at different cut-off points
+    PrecisionRecallDisplay.from_estimator(model, X_test, y_test)
+    plt.title(f"Precision-Recall - {name}")
     plt.tight_layout()
+    plt.savefig(f"images/precision_recall_{name.lower()}.png")
+    plt.close()
 
-    plt.savefig("images/feature_importance.png")
+    # Chart 4: the 10 features the model relied on most
+    top = pd.Series(model.feature_importances_, index=X.columns).nlargest(10)
+    print("Top features:", ", ".join(top.index[:5]))
+    top.sort_values().plot(kind="barh")
+    plt.title(f"Feature Importance - {name}")
+    plt.tight_layout()
+    plt.savefig(f"images/feature_importance_{name.lower()}.png")
+    plt.close()
 
-    plt.show()
-
-
-# =====================================================
-# Predict New Transaction
-# =====================================================
-
-def predict_transaction(model):
-
-    print("\n" + "=" * 60)
-    print("NEW TRANSACTION PREDICTION")
-    print("=" * 60)
-
-    amount = float(input("Enter Transaction Amount: R"))
-
-    location = int(input("Enter Location (1-5): "))
-
-    time = int(input("Enter Time (0-23): "))
-
-    new_transaction = pd.DataFrame(
-        [[amount, location, time]],
-        columns=[
-            "Amount",
-            "Location",
-            "Time"
-        ]
-    )
-
-    prediction = model.predict(new_transaction)
-
-    probability = model.predict_proba(new_transaction)
-
-    print("\nPrediction Results")
-    print("-" * 60)
-
-    if prediction[0] == 1:
-
-        print("⚠ Fraudulent Transaction Detected")
-
-    else:
-
-        print("✓ Legitimate Transaction")
-
-    print(f"\nLegitimate Probability : {probability[0][0]:.2%}")
-
-    print(f"Fraud Probability      : {probability[0][1]:.2%}")
-# =====================================================
-# Main Program
-# =====================================================
-
-def main():
-
-    print("\n" + "=" * 60)
-    print("AI FRAUD DETECTION SYSTEM")
-    print("=" * 60)
-
-    data = load_data()
-
-    explore_data(data)
-
-    plot_fraud_distribution(data)
-
-    data = clean_data(data)
-
-    X_train, X_test, y_train, y_test = prepare_data(data)
-
-    model = train_model(X_train, y_train)
-
-    evaluate_model(model, X_test, y_test, feature_names=["Amount", "Location", "Time"])
-
-    while True:
-
-        choice = input("\nPredict a new transaction? (y/n): ").strip().lower()
-
-        if choice == "y":
-            predict_transaction(model)
-        else:
-            break
-
-    print("\nProgram finished. Check the images/ folder for saved charts.")
-
-
-if __name__ == "__main__":
-    main()
+print("\nDone. Charts are in the images folder.")
